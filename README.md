@@ -2,6 +2,14 @@
 
 OMP plugin for searching, downloading open-weight AI models over BitTorrent + BEP-19 Hugging Face web seeds (or Real-Debrid HTTPS) from [pirateface.co](https://pirateface.co), and loading them locally for both **full coding-agent chat** and **auxiliary roles** (`smol`, `tiny`, `memory`, `judge`).
 
+## Disclaimer & License
+
+> **Important:** `omp-pirateface` is a general-purpose software tool for interfacing with third-party model indexes (`pirateface.co`), BitTorrent clients (`pf`), Real-Debrid, and local inference engines.
+>
+> - **No Hosting or Distribution:** The author does **not** host, store, mirror, distribute, endorse, or control any model weights, torrents, magnet links, or third-party services.
+> - **Sole User Responsibility:** You are solely responsible for verifying the legality, licensing terms, and permissions of any model or file you download, seed, or use, as well as complying with all applicable local laws, copyright regulations, and the terms of service of your ISP, VPN, or Real-Debrid.
+> - **No Warranty / No Liability:** This software is provided **"AS IS"** under the [MIT License](./LICENSE), without warranty of any kind, express or implied. In no event shall the author or copyright holders be liable for any claim, damages, or other liability arising from, out of, or in connection with the software or its use.
+
 ## Features
 
 - **Pirate Face BitTorrent Search & Download:** Queries `pirateface.co` (`search`) and downloads SHA-256-verified repositories, magnet links, or infohashes via `pirateface` (`pf`), auto-provisioning `pirateface` into a private Python virtual environment (`~/.omp/pirateface/venv/`) when `pf` is not already on `PATH`.
