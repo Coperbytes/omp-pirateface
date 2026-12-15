@@ -98,6 +98,12 @@
 				"default": false,
 				"env": "OMP_PIRATEFACE_REQUIRE_VPN",
 				"description": "Require an active VPN network interface before starting direct BitTorrent downloads"
+			},
+			"autoSeed": {
+				"type": "boolean",
+				"default": true,
+				"env": "OMP_PIRATEFACE_AUTO_SEED",
+				"description": "Start a detached background seed after successful direct BitTorrent downloads (Real-Debrid pulls are never auto-seeded; opt out per download with --no-seed)"
 			}
 		}
 	},

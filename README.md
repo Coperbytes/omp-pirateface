@@ -20,6 +20,7 @@ OMP plugin for searching, downloading open-weight AI models over BitTorrent + BE
 - **Dual Runtime Loader:**
   - **GGUF models (`.gguf`):** Managed `llama-server` (`llama.cpp`) loopback server with native `--jinja` tool-calling templates, GPU offloading (`-ngl`), multi-quantization switching, and automatic on-demand startup.
   - **ONNX & MLX models (`.onnx`, `config.json` + `.safetensors`):** Runs directly inside OMP's built-in daemon-managed ONNX (`transformers.js` / `onnxruntime-node`) and MLX (`mlx-lm` on Apple Silicon) workers.
+- **Auto-seed after download (opt-out):** successful direct BitTorrent downloads start a detached background `pf seed` process, so your copy keeps contributing to the swarm after the command returns. Opt out per download with `--no-seed` (CLI) or `/pf download --no-seed` (TUI), or disable globally with the `autoSeed` setting. Real-Debrid pulls are never auto-seeded.
 - **Dynamic Provider (`pirateface/<model-id>`):** Downloaded models immediately appear in `/model`, `--model pirateface/<id>`, and `modelRoles` (`default`, `smol`, `tiny`, `memory`, `judge`).
 - **TUI (`/pf` / `/pirateface`) and CLI (`omp local` / `omp-local`):** Identical actions inside interactive sessions and from the terminal.
 
@@ -53,6 +54,9 @@ omp local search "qwen2.5-coder gguf" --min-seeders 3
 # Download a repository (or specific quantization file) and load it
 omp local download bartowski/Qwen2.5-Coder-7B-Instruct-GGUF --file Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf --load
 
+# Auto-seeding is on by default; skip the background seed for one download
+omp local download LiquidAI/LFM2-1.2B-ONNX --no-seed
+
 # Download a tiny ONNX or MLX model and assign it to an auxiliary role
 omp local download LiquidAI/LFM2-1.2B-ONNX
 omp local role memory liquidai--lfm2-1.2b-onnx
@@ -76,7 +80,7 @@ Inside an interactive `omp` session:
 - `/pf` or `/pf browse` — Open the interactive **Popular Models TUI browser** (tabs for `Popular GGUF`, `Spotlights`, `MLX & ONNX`, and `Installed`, plus live `/` search)
 - `/pf popular [gguf|spotlights|mlx-onnx|all]` — Open the Popular Models TUI browser on a specific category
 - `/pf search <query>` — Interactive picker to search, download, and load models from `pirateface.co`
-- `/pf download <org/model> [--file <name>] [--load]` — Download in the background with live progress in the status bar
+- `/pf download <org/model> [--file <name>] [--load] [--no-seed]` — Download in the background with live progress in the status bar (auto-seeds afterwards unless `--no-seed`)
 - `/pf cancel [model|--all]` — Cancel active background download(s) and clean up partial files
 - `/pf list` / `/pf status` — Show installed models and running local runtimes
 - `/pf load [model-id] [--use]` — Start local server (and optionally switch active chat model)
@@ -102,3 +106,4 @@ Configure via `omp plugin config` or environment variables:
 | `downloadVia` | `OMP_PIRATEFACE_DOWNLOAD_VIA` | `ask` | Default download transport (`ask`, `torrent`, or `real-debrid`) |
 | `realDebridApiKey` | `REAL_DEBRID_API_KEY` | *(unset)* | Real-Debrid API token for HTTPS torrent downloads without P2P |
 | `requireVpn` | `OMP_PIRATEFACE_REQUIRE_VPN` | `false` | Require an active VPN interface before direct BitTorrent downloads |
+| `autoSeed` | `OMP_PIRATEFACE_AUTO_SEED` | `true` | Start a detached background seed after direct BitTorrent downloads (Real-Debrid pulls are never auto-seeded) |

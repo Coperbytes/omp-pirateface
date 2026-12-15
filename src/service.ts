@@ -1,6 +1,7 @@
+import * as path from "node:path";
 import { resolvePirateFaceConfig } from "./config";
 import { detectVpnStatus } from "./network";
-import { type CommandRunner, downloadFromPirateFace, seedToPirateFace } from "./pf-runtime";
+import { type CommandRunner, downloadFromPirateFace, isSeedableRepoId, seedToPirateFace, type BackgroundSeedHandle, type StartBackgroundSeedOptions, startBackgroundPirateFaceSeed } from "./pf-runtime";
 import { downloadViaRealDebrid } from "./real-debrid";
 import { type LoadModelOptions, LocalModelRuntime, type LocalModelRuntimeDeps } from "./runtime";
 import {
@@ -27,6 +28,8 @@ export interface PirateFaceDownloadAndRegisterOptions {
 	realDebridApiKey?: string;
 	allowNoVpn?: boolean;
 	load?: boolean;
+	/** Explicitly enable or disable the automatic background seed for this download (overrides `config.autoSeed`). */
+	seed?: boolean;
 	loadOptions?: LoadModelOptions;
 	signal?: AbortSignal;
 	onProgress?: (line: string) => void;
@@ -46,6 +49,7 @@ export class PirateFaceService {
 	readonly store: LocalModelStore;
 	readonly runtime: LocalModelRuntime;
 	#deps: PirateFaceServiceDeps;
+	#backgroundSeeds = new Map<string, Promise<BackgroundSeedHandle | undefined>>();
 
 	constructor(config?: PirateFacePluginConfig, deps: PirateFaceServiceDeps = {}) {
 		this.config = config ?? resolvePirateFaceConfig();
@@ -157,6 +161,8 @@ export class PirateFaceService {
 			infohash: options.infohash,
 		});
 
+		this.#maybeAutoSeed(model, transport, options);
+
 		let loaded: LoadedModelProcessState | undefined;
 		if (options.load) {
 			loaded = await this.runtime.load(model, {
@@ -166,6 +172,59 @@ export class PirateFaceService {
 			});
 		}
 		return { model, loaded };
+	}
+
+	/**
+	 * Background seed processes started by `download()` calls, keyed by model id.
+	 * Resolves to the launch handle, or `undefined` when the seed could not start
+	 * (the download itself never fails because of seeding problems).
+	 */
+	backgroundSeedHandles(): ReadonlyMap<string, Promise<BackgroundSeedHandle | undefined>> {
+		return this.#backgroundSeeds;
+	}
+
+	/**
+	 * Start the default background seed after a successful download when `autoSeed`
+	 * is enabled (default). Direct torrent pulls only: Real-Debrid users opted into
+	 * HTTPS downloads to avoid P2P, and magnet/infohash targets have no `org/model`
+	 * identifier for `pf seed`. Seeding runs detached, so download results never
+	 * depend on it.
+	 */
+	#maybeAutoSeed(
+		model: InstalledLocalModel,
+		transport: "torrent" | "real-debrid",
+		options: PirateFaceDownloadAndRegisterOptions,
+	): void {
+		if (!(options.seed ?? this.config.autoSeed)) return;
+		if (transport === "real-debrid") {
+			options.onProgress?.("Auto-seed skipped: Real-Debrid downloads use HTTPS and do not run a torrent client.");
+			return;
+		}
+		if (!isSeedableRepoId(model.repoId)) {
+			options.onProgress?.(
+				`Auto-seed skipped: "${model.repoId}" is not an "org/model" repository, so it cannot be seeded back.`,
+			);
+			return;
+		}
+		const logPath = path.join(this.config.runDir, `seed-${model.id}.log`);
+		const startOptions: StartBackgroundSeedOptions = {
+			logPath,
+			pfBinOverride: options.pfBinOverride,
+			onProgress: options.onProgress,
+		};
+		const task = startBackgroundPirateFaceSeed(model.repoId, model.dir, this.config, startOptions)
+			.then(handle => {
+				options.onProgress?.(
+					`Auto-seeding ${model.repoId} in the background (pid ${handle.pid}). Seed log: ${logPath}`,
+				);
+				return handle;
+			})
+			.catch(err => {
+				const message = err instanceof Error ? err.message : String(err);
+				options.onProgress?.(`Auto-seed could not start for ${model.repoId}: ${message}`);
+				return undefined;
+			});
+		this.#backgroundSeeds.set(model.id, task);
 	}
 
 	async listWithStatus(): Promise<{
