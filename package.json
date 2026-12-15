@@ -1,0 +1,119 @@
+{
+	"type": "module",
+	"name": "omp-pirateface",
+	"version": "0.1.0",
+	"description": "OMP plugin to search, BitTorrent/Real-Debrid download from pirateface.co, and load local GGUF/MLX/ONNX models for chat and auxiliary roles",
+	"homepage": "https://github.com/Coperbytes/omp-pirateface#readme",
+	"author": "Coperbytes",
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/Coperbytes/omp-pirateface.git"
+	},
+	"bugs": {
+		"url": "https://github.com/Coperbytes/omp-pirateface/issues"
+	},
+	"bin": {
+		"omp-local": "./src/cli.ts"
+	},
+	"main": "./src/index.ts",
+	"types": "./src/index.ts",
+	"exports": {
+		".": {
+			"types": "./src/index.ts",
+			"import": "./src/index.ts"
+		},
+		"./extension": {
+			"types": "./src/extension.ts",
+			"import": "./src/extension.ts"
+		},
+		"./*": {
+			"types": "./src/*.ts",
+			"import": "./src/*.ts"
+		}
+	},
+	"omp": {
+		"name": "Pirate Face Local Models",
+		"version": "0.1.0",
+		"description": "Search pirateface.co, download open-weight models via BitTorrent + web seeds or Real-Debrid, and serve them locally for chat and tiny/memory/judge roles.",
+		"extensions": [
+			"./src/extension.ts"
+		],
+		"settings": {
+			"apiBase": {
+				"type": "string",
+				"default": "https://pirateface.co",
+				"env": "PF_API",
+				"description": "Pirate Face index base URL"
+			},
+			"dataDir": {
+				"type": "string",
+				"env": "OMP_PIRATEFACE_DIR",
+				"description": "Root directory for downloaded models, run state, and managed runtime venvs (default: ~/.omp/pirateface)"
+			},
+			"pfBin": {
+				"type": "string",
+				"env": "OMP_PF_BIN",
+				"description": "Path to pirateface (pf) CLI binary; auto-provisioned into a private Python venv if unset"
+			},
+			"llamaServerBin": {
+				"type": "string",
+				"env": "OMP_LLAMA_SERVER_BIN",
+				"description": "Path to llama-server (llama.cpp) binary (defaults to llama-server on PATH)"
+			},
+			"contextSize": {
+				"type": "number",
+				"default": 32768,
+				"min": 512,
+				"max": 1048576,
+				"description": "Default context window (-c) when loading GGUF models"
+			},
+			"gpuLayers": {
+				"type": "number",
+				"default": -1,
+				"min": -1,
+				"max": 999,
+				"description": "GPU layers (-ngl) passed to llama-server (-1 offloads all layers)"
+			},
+			"hfFirst": {
+				"type": "boolean",
+				"default": false,
+				"description": "Prefer Hugging Face web seeds first before BitTorrent swarm peers (PF_HF_FIRST=1)"
+			},
+			"downloadVia": {
+				"type": "enum",
+				"values": ["ask", "torrent", "real-debrid"],
+				"default": "ask",
+				"env": "OMP_PIRATEFACE_DOWNLOAD_VIA",
+				"description": "Default download transport (ask in TUI, direct BitTorrent via pf, or Real-Debrid HTTPS)"
+			},
+			"realDebridApiKey": {
+				"type": "string",
+				"secret": true,
+				"env": "REAL_DEBRID_API_KEY",
+				"description": "Real-Debrid API token for HTTPS torrent downloads without P2P exposure"
+			},
+			"requireVpn": {
+				"type": "boolean",
+				"default": false,
+				"env": "OMP_PIRATEFACE_REQUIRE_VPN",
+				"description": "Require an active VPN network interface before starting direct BitTorrent downloads"
+			}
+		}
+	},
+	"scripts": {
+		"test": "bun test --parallel"
+	},
+	"peerDependencies": {
+		"@oh-my-pi/pi-ai": ">=19.0.0",
+		"@oh-my-pi/pi-catalog": ">=19.0.0",
+		"@oh-my-pi/pi-coding-agent": ">=19.0.0",
+		"@oh-my-pi/pi-utils": ">=19.0.0"
+	},
+	"devDependencies": {
+		"@types/bun": "^1.4.5"
+	},
+	"engines": {
+		"bun": ">=1.4.4"
+	}
+}
