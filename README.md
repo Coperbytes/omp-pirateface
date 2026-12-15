@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="./assets/intro.gif" alt="omp-pirateface intro" width="100%" />
+</p>
+
 # `omp-pirateface`
 
 OMP plugin for searching, downloading open-weight AI models over BitTorrent + BEP-19 Hugging Face web seeds (or Real-Debrid HTTPS) from [pirateface.co](https://pirateface.co), and loading them locally for both **full coding-agent chat** and **auxiliary roles** (`smol`, `tiny`, `memory`, `judge`).
