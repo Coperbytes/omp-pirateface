@@ -75,6 +75,7 @@ export function resolvePirateFaceConfig(
 			: "ask";
 	const realDebridApiKey = nonEmptyString(rawSettings.realDebridApiKey) ?? nonEmptyString(env.REAL_DEBRID_API_KEY);
 	const requireVpn = booleanFlag(rawSettings.requireVpn ?? env.OMP_PIRATEFACE_REQUIRE_VPN, false);
+	const autoSeed = booleanFlag(rawSettings.autoSeed ?? env.OMP_PIRATEFACE_AUTO_SEED, true);
 
 	return {
 		apiBase,
@@ -90,6 +91,7 @@ export function resolvePirateFaceConfig(
 		downloadVia,
 		realDebridApiKey,
 		requireVpn,
+		autoSeed,
 	};
 }
 

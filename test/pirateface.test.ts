@@ -932,4 +932,183 @@ describe("@oh-my-pi/omp-pirateface", () => {
 			}
 		});
 	});
+
+	describe("auto-seed after download", () => {
+		/** Offline fetch stub: keeps magnet resolution from touching the network in tests. */
+		const offlineFetch: typeof fetch = (async (input: string | URL | Request) =>
+			new Response("not found", { status: 404 })) as typeof fetch;
+
+		/** Fake `pf` that writes a GGUF payload on `download` and varies the `seed` branch behavior. */
+		async function writeFakePf(
+			fakePfPath: string,
+			seedMode: "instant" | "hold" | "fail",
+			markerPath?: string,
+		): Promise<string> {
+			const seedBranch =
+				seedMode === "hold"
+					? `echo "seed holding"\n      [ -n "${markerPath ?? ""}" ] && echo started > "${markerPath}"\n      sleep 5\n      ;;`
+					: seedMode === "fail"
+						? `echo "seed boom" >&2\n      exit 3\n      ;;`
+					: `echo "seed instant done"\n      ;;`;
+			await Bun.write(
+				fakePfPath,
+				`#!/bin/sh\ncase "$1" in\n  download)\n    dir=""\n    prev=""\n    for a in "$@"; do\n      if [ "$prev" = "--local-dir" ]; then dir="$a"; fi\n      prev="$a"\n    done\n    if [ -n "$dir" ]; then mkdir -p "$dir" && printf 'GGUF' > "$dir/model-q4.gguf"; fi\n    exit 0\n    ;;\n  seed)\n    ${seedBranch}\nesac\nexit 0\n`,
+			);
+			await fs.chmod(fakePfPath, 0o755);
+			return fakePfPath;
+		}
+
+		/** Bounded condition wait for test observability (not a host-side polling loop). */
+		async function waitFor(check: () => Promise<boolean> | boolean, timeoutMs = 5_000): Promise<boolean> {
+			const deadline = Date.now() + timeoutMs;
+			while (Date.now() < deadline) {
+				if (await check()) return true;
+				await Bun.sleep(50);
+			}
+			return check();
+		}
+
+		test("autoSeed defaults to true and starts a detached background seed without blocking the download", async () => {
+			expect(resolvePirateFaceConfig({ dataDir: tempRoot }).autoSeed).toBe(true);
+
+			const marker = path.join(tempRoot, "seed-marker");
+			const fakePf = await writeFakePf(path.join(tempRoot, "fake-pf-hold"), "hold", marker);
+			const config = resolvePirateFaceConfig({ dataDir: tempRoot, pfBin: fakePf });
+			const service = new PirateFaceService(config, { fetchImpl: offlineFetch });
+
+			const progress: string[] = [];
+			const { model } = await service.download("org/seeded-model", { onProgress: line => progress.push(line) });
+
+			// The download call returns while the seed process is still holding.
+			const handle = await service.backgroundSeedHandles().get(model.id);
+			expect(handle?.pid).toBeGreaterThan(0);
+			expect(handle?.logPath).toBe(path.join(config.runDir, `seed-${model.id}.log`));
+			expect(progress.some(line => line.includes("Auto-seeding"))).toBe(true);
+
+			// The detached seed process is alive (marker file appears) and outlives the download call.
+			expect(await waitFor(() => Bun.file(marker).exists())).toBe(true);
+			process.kill(handle!.pid, 0);
+			process.kill(handle!.pid, "SIGKILL");
+		});
+
+		test("--no-seed, autoSeed=false, and OMP_PIRATEFACE_AUTO_SEED=false all skip the background seed", async () => {
+			const fakePf = await writeFakePf(path.join(tempRoot, "fake-pf-instant"), "instant");
+			const io = { stdout: () => {}, stderr: () => {} };
+
+			const cliService = new PirateFaceService(resolvePirateFaceConfig({ dataDir: tempRoot, pfBin: fakePf }), {
+				fetchImpl: offlineFetch,
+			});
+			expect(await runLocalCli(["download", "org/no-seed-model", "--no-seed"], io, cliService)).toBe(0);
+			expect(cliService.backgroundSeedHandles().size).toBe(0);
+
+			const settingService = new PirateFaceService(
+				resolvePirateFaceConfig({ dataDir: tempRoot, pfBin: fakePf, autoSeed: false }),
+				{ fetchImpl: offlineFetch },
+			);
+			await settingService.download("org/config-off-model", {});
+			expect(settingService.backgroundSeedHandles().size).toBe(0);
+
+			const prevEnv = Bun.env.OMP_PIRATEFACE_AUTO_SEED;
+			Bun.env.OMP_PIRATEFACE_AUTO_SEED = "false";
+			try {
+				const envService = new PirateFaceService(
+					resolvePirateFaceConfig({ dataDir: tempRoot, pfBin: fakePf }),
+					{ fetchImpl: offlineFetch },
+				);
+				expect(envService.config.autoSeed).toBe(false);
+				await envService.download("org/env-off-model", {});
+				expect(envService.backgroundSeedHandles().size).toBe(0);
+			} finally {
+				if (prevEnv === undefined) delete Bun.env.OMP_PIRATEFACE_AUTO_SEED;
+				else Bun.env.OMP_PIRATEFACE_AUTO_SEED = prevEnv;
+			}
+		});
+
+		test("magnet/infohash targets skip auto-seed safely after a successful download", async () => {
+			const fakePf = await writeFakePf(path.join(tempRoot, "fake-pf-infohash"), "instant");
+			const service = new PirateFaceService(resolvePirateFaceConfig({ dataDir: tempRoot, pfBin: fakePf }), {
+				fetchImpl: offlineFetch,
+			});
+
+			const progress: string[] = [];
+			const infohash = "0123456789abcdef0123456789abcdef01234567";
+			const { model } = await service.download(infohash, { onProgress: line => progress.push(line) });
+
+			expect(model.repoId).toBe(infohash);
+			expect(service.backgroundSeedHandles().size).toBe(0);
+			expect(progress.some(line => line.includes("Auto-seed skipped"))).toBe(true);
+		});
+
+		test("Real-Debrid downloads are never auto-seeded even when autoSeed is enabled", async () => {
+			const config = resolvePirateFaceConfig({ dataDir: tempRoot, realDebridApiKey: "rd-token" });
+			let infoCalls = 0;
+			const mockRdFetch: typeof fetch = (async (input: string | URL | Request) => {
+				const url = String(input);
+				if (url.endsWith("/torrents/addMagnet")) return Response.json({ id: "torrent-auto" });
+				if (url.endsWith("/torrents/info/torrent-auto")) {
+					infoCalls++;
+					return infoCalls === 1
+						? Response.json({
+								id: "torrent-auto",
+								status: "waiting_files_selection",
+								files: [{ id: 1, path: "/Q4-K-M.gguf", bytes: 4, selected: 0 }],
+							  })
+						: Response.json({
+								id: "torrent-auto",
+								status: "downloaded",
+								progress: 100,
+								links: ["https://real-debrid.com/d/auto"],
+							  });
+				}
+				if (url.endsWith("/torrents/selectFiles/torrent-auto")) return new Response(null, { status: 204 });
+				if (url.endsWith("/unrestrict/link")) {
+					return Response.json({
+						filename: "Q4-K-M.gguf",
+						filesize: 4,
+						download: "https://cdn.real-debrid.example/Q4-K-M.gguf",
+					  });
+				}
+				if (url === "https://cdn.real-debrid.example/Q4-K-M.gguf") {
+					return new Response(new Uint8Array([71, 71, 85, 70]), { status: 200 });
+				}
+				return new Response("not found", { status: 404 });
+			}) as typeof fetch;
+
+			const service = new PirateFaceService(config, { fetchImpl: mockRdFetch });
+			const progress: string[] = [];
+			const { model } = await service.download("OpenUncensored/Qwen4-GGUF", {
+				via: "real-debrid",
+				magnet: "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567",
+				onProgress: line => progress.push(line),
+			});
+
+			expect(model.repoId).toBe("OpenUncensored/Qwen4-GGUF");
+			expect(service.backgroundSeedHandles().size).toBe(0);
+			expect(progress.some(line => line.includes("Auto-seed skipped: Real-Debrid"))).toBe(true);
+		});
+
+		test("a background seed that cannot start never fails the completed download", async () => {
+			// Existing but non-executable pf binary: the mocked download runner succeeds,
+			// while the real detached seed spawn fails with EACCES.
+			const brokenPf = path.join(tempRoot, "broken-pf");
+			await Bun.write(brokenPf, "#!/bin/sh\nexit 0\n");
+			const service = new PirateFaceService(resolvePirateFaceConfig({ dataDir: tempRoot, pfBin: brokenPf }), {
+				fetchImpl: offlineFetch,
+			});
+
+			const progress: string[] = [];
+			const { model } = await service.download("org/broken-seed-model", {
+				onProgress: line => progress.push(line),
+				runner: async (cmd, _options) => {
+					const localDirIdx = cmd.indexOf("--local-dir");
+					await Bun.write(path.join(cmd[localDirIdx + 1]!, "model-q4.gguf"), new Uint8Array(64));
+					return { exitCode: 0, stdout: "", stderr: "" };
+				},
+			});
+
+			expect(model.repoId).toBe("org/broken-seed-model");
+			expect(await service.backgroundSeedHandles().get(model.id)).toBeUndefined();
+			expect(progress.some(line => line.includes("Auto-seed could not start"))).toBe(true);
+		});
+	});
 });

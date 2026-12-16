@@ -43,6 +43,7 @@ Flags:
   --load                       Immediately load the model after downloading
   --via <torrent|real-debrid>  Download transport (direct BitTorrent or Real-Debrid HTTPS)
   --allow-no-vpn               Bypass requireVpn check for direct BitTorrent downloads
+  --no-seed                    Skip the automatic background seed started after this download
   --all                        Unload all running models (with \`unload\`)
   --port <port>                Bind a specific loopback port when loading a GGUF model
   --ctx <tokens>               Context window size (-c) when loading a GGUF model
@@ -66,6 +67,7 @@ interface ParsedCliArgs {
 	limit?: number;
 	via?: "torrent" | "real-debrid";
 	allowNoVpn: boolean;
+	noSeed: boolean;
 }
 
 function parseCliArgv(argv: string[]): ParsedCliArgs {
@@ -76,6 +78,7 @@ function parseCliArgv(argv: string[]): ParsedCliArgs {
 	let json = false;
 	let help = false;
 	let allowNoVpn = false;
+	let noSeed = false;
 	let via: "torrent" | "real-debrid" | undefined;
 	let port: number | undefined;
 	let ctx: number | undefined;
@@ -95,6 +98,8 @@ function parseCliArgv(argv: string[]): ParsedCliArgs {
 			all = true;
 		} else if (arg === "--allow-no-vpn") {
 			allowNoVpn = true;
+		} else if (arg === "--no-seed") {
+			noSeed = true;
 		} else if (arg === "--via" && argv[i + 1] !== undefined) {
 			const val = argv[++i]!.toLowerCase();
 			if (val === "torrent" || val === "real-debrid") via = val;
@@ -146,6 +151,7 @@ function parseCliArgv(argv: string[]): ParsedCliArgs {
 		limit: limit !== undefined && Number.isFinite(limit) ? limit : undefined,
 		via,
 		allowNoVpn,
+		noSeed,
 	};
 }
 
@@ -261,6 +267,7 @@ export async function runLocalCli(
 					files: parsed.files.length > 0 ? parsed.files : undefined,
 					via: parsed.via,
 					allowNoVpn: parsed.allowNoVpn,
+					seed: parsed.noSeed ? false : undefined,
 					load: parsed.load,
 					loadOptions: {
 						port: parsed.port,

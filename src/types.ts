@@ -112,4 +112,6 @@ export interface PirateFacePluginConfig {
 	realDebridApiKey?: string;
 	/** Require an active VPN network interface before direct BitTorrent downloads. */
 	requireVpn: boolean;
+	/** Start a detached background seed after successful direct BitTorrent downloads (opt-out per download). */
+	autoSeed: boolean;
 }

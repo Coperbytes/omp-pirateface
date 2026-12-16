@@ -240,7 +240,7 @@ const HELP_TEXT = [
 	"  /pf browse                           Open interactive Popular Models browser",
 	"  /pf status                           Show downloaded models and running servers",
 	"  /pf search <query>                   Search pirateface.co BitTorrent index",
-	"  /pf download <org/model> [--file F] [--load]  Download in background",
+	"  /pf download <org/model> [--file F] [--load] [--no-seed]  Download in background",
 	"  /pf cancel [model|--all]             Cancel active background download(s)",
 	"  /pf list                             List installed local models",
 	"  /pf load [model-id] [--use]          Start local runtime (llama-server or ONNX/MLX worker)",
@@ -428,6 +428,7 @@ export default async function piratefaceExtension(pi: ExtensionAPI): Promise<voi
 				via: "torrent" | "real-debrid";
 				realDebridApiKey?: string;
 				load?: boolean;
+				seed?: boolean;
 			}): Promise<void> => {
 				const key = params.target.trim().toLowerCase();
 				if (activeDownloads.has(key)) {
@@ -464,6 +465,7 @@ export default async function piratefaceExtension(pi: ExtensionAPI): Promise<voi
 							via: params.via,
 							realDebridApiKey: params.realDebridApiKey,
 							allowNoVpn: true,
+							seed: params.seed,
 							load: params.load,
 							signal: controller.signal,
 							onProgress: line => {
@@ -764,11 +766,14 @@ export default async function piratefaceExtension(pi: ExtensionAPI): Promise<voi
 				if (action === "download" || action === "pull") {
 					const files: string[] = [];
 					let autoLoad = false;
+					let noSeed = false;
 					let target: string | undefined;
 					for (let i = 0; i < rest.length; i++) {
 						const arg = rest[i]!;
 						if (arg === "--load") {
 							autoLoad = true;
+						} else if (arg === "--no-seed") {
+							noSeed = true;
 						} else if (arg === "--file" && rest[i + 1]) {
 							files.push(rest[++i]!);
 						} else if (!arg.startsWith("-") && !target) {
@@ -776,7 +781,10 @@ export default async function piratefaceExtension(pi: ExtensionAPI): Promise<voi
 						}
 					}
 					if (!target) {
-						ctx.ui.notify("Usage: /pf download <org/model|magnet|infohash> [--file <name>] [--load]", "warning");
+						ctx.ui.notify(
+							"Usage: /pf download <org/model|magnet|infohash> [--file <name>] [--load] [--no-seed]",
+							"warning",
+						);
 						return;
 					}
 
@@ -788,6 +796,7 @@ export default async function piratefaceExtension(pi: ExtensionAPI): Promise<voi
 						via: transport.via,
 						realDebridApiKey: transport.realDebridApiKey,
 						load: autoLoad,
+						seed: noSeed ? false : undefined,
 					});
 					return;
 				}

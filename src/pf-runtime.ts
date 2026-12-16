@@ -1,3 +1,4 @@
+import { closeSync, openSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { $which, $whichAll, isEnoent, logger, withFileLock } from "@oh-my-pi/pi-utils";
@@ -339,6 +340,73 @@ export async function downloadFromPirateFace(
 	if (result.exitCode !== 0) {
 		const detail = result.stderr.trim() || result.stdout.trim() || `exit code ${result.exitCode}`;
 		throw new Error(`Pirate Face download failed for "${trimmedTarget}": ${detail}`);
+	}
+}
+
+/** True when `repoId` is an `org/model` identifier that `pf seed` accepts (not a magnet or infohash). */
+export function isSeedableRepoId(repoId: string): boolean {
+	return REPO_TARGET_RE.test(repoId.trim());
+}
+
+export interface BackgroundSeedHandle {
+	/** OS process id of the detached `pf seed` process. */
+	pid: number;
+	/** Log file that receives the seed process stdout/stderr. */
+	logPath: string;
+}
+
+export interface StartBackgroundSeedOptions {
+	/** Log file appended with the seed process stdout/stderr. */
+	logPath: string;
+	/** Optional override for resolving the `pf` binary (used in tests). */
+	pfBinOverride?: string;
+	/** Progress callback invoked while resolving the `pf` binary. */
+	onProgress?: (line: string) => void;
+}
+
+/**
+ * Launch a detached `pf seed <repo> <dir>` background process so seeding keeps
+ * running after the calling process returns, without blocking it. Output is
+ * appended to `logPath`; the returned handle exposes the OS pid so callers can
+ * stop the seeder when needed.
+ */
+export async function startBackgroundPirateFaceSeed(
+	repoId: string,
+	modelDir: string,
+	config: PirateFacePluginConfig,
+	options: StartBackgroundSeedOptions,
+): Promise<BackgroundSeedHandle> {
+	const trimmedRepo = repoId.trim();
+	if (!isSeedableRepoId(trimmedRepo)) {
+		throw new Error(`Seeding requires a "org/model" repository identifier (got "${repoId}").`);
+	}
+	const pfBin = await resolvePirateFaceCli(config, options.onProgress, options.pfBinOverride);
+	await fs.mkdir(path.dirname(options.logPath), { recursive: true });
+
+	const env: Record<string, string> = {};
+	for (const [k, v] of Object.entries({
+		...Bun.env,
+		PF_API: config.apiBase,
+		PF_API_BASE: config.apiBase,
+		PF_CACHE: path.join(config.dataDir, "pf-cache"),
+		PYTHONUNBUFFERED: "1",
+	})) {
+		if (v !== undefined) env[k] = v;
+	}
+
+	const logFd = openSync(options.logPath, "a");
+	try {
+		const child = Bun.spawn([pfBin, "seed", trimmedRepo, modelDir], {
+			detached: true,
+			stdin: "ignore",
+			stdout: logFd,
+			stderr: logFd,
+			env,
+		});
+		child.unref();
+		return { pid: child.pid, logPath: options.logPath };
+	} finally {
+		closeSync(logFd);
 	}
 }
 
